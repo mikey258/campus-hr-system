@@ -1,0 +1,137 @@
+{% extends "layout.html" %}
+{% block title %}绩效考核{% endblock %}
+
+{% block content %}
+
+{# 仅管理员和部门管理员可见：添加绩效记录和自动计算区域 #}
+{% if session.role in ['admin', 'dept_admin'] %}
+<div class="card mb-4">
+    <div class="card-header bg-primary text-white">
+        添加绩效记录
+    </div>
+    <div class="card-body">
+        <form method="post" action="/add_performance">
+            <div class="row align-items-center">
+                <div class="col-md-4">
+                    <label>选择员工</label>
+                    <select name="emp_id" class="form-control" required>
+                        <option value="">-- 请选择 --</option>
+                        {% for emp in employees %}
+                        <option value="{{ emp[0] }}">{{ emp[1] }}（{{ emp[2] }}）</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-2">
+                    <label>绩效分数</label>
+                    <input type="number" class="form-control" name="score" placeholder="0-100" required>
+                </div>
+                <div class="col-md-4">
+                    <label>评语</label>
+                    <input type="text" class="form-control" name="comment" placeholder="填写评价">
+                </div>
+                <div class="col-md-2 mt-4">
+                    <button class="btn btn-success w-100">提交</button>
+                </div>
+            </div>
+        </form>
+
+        <!-- 自动计算绩效：单个 / 全部 -->
+        <div class="mt-3 p-3 border rounded">
+            <div class="row align-items-center">
+                <div class="col-md-6">
+                    <label>计算范围</label>
+                    <select id="emp_select" class="form-control">
+                        <option value="">-- 计算全部员工 --</option>
+                        {% for emp in employees %}
+                        <option value="{{ emp[0] }}">{{ emp[1] }}（{{ emp[2] }}）</option>
+                        {% endfor %}
+                    </select>
+                </div>
+                <div class="col-md-6 mt-4">
+                    <button onclick="calcAuto()" class="btn btn-warning w-100">
+                        自动计算考勤绩效
+                    </button>
+                </div>
+            </div>
+        </div>
+
+        <script>
+        function calcAuto() {
+            let emp_id = document.getElementById('emp_select').value;
+            // 自动计算后跳转到当前月份的绩效页面（后端已默认显示全部）
+            if (emp_id) {
+                window.location.href = "/auto_calc_performance?emp_id=" + emp_id;
+            } else {
+                window.location.href = "/auto_calc_performance";
+            }
+        }
+        </script>
+    </div>
+</div>
+{% endif %}
+
+{# ---------- 月份筛选器（开始） ---------- #}
+<div class="card mb-3">
+    <div class="card-body">
+        <form method="get" action="/performance" class="row g-3 align-items-center">
+            <div class="col-auto">
+                <label for="month" class="col-form-label">选择月份：</label>
+            </div>
+            <div class="col-auto">
+                <input type="month" id="month" name="month" value="{{ selected_month }}" class="form-control">
+            </div>
+            <div class="col-auto">
+                <button type="submit" class="btn btn-primary">查询</button>
+            </div>
+            {% if session.role in ['admin', 'dept_admin'] %}
+            <div class="col-auto">
+                <a href="/performance?show=all&month={{ selected_month }}" class="btn btn-secondary">显示全部</a>
+                <a href="/performance?show=single&month={{ selected_month }}" class="btn btn-secondary">显示单条</a>
+            </div>
+            {% endif %}
+        </form>
+    </div>
+</div>
+{# ---------- 月份筛选器（结束） ---------- #}
+
+{# 绩效记录列表（所有角色可见） #}
+<div class="card">
+    <div class="card-header bg-dark text-white">
+        绩效记录列表
+    </div>
+    <div class="card-body">
+        <table class="table table-bordered table-hover">
+            <thead>
+                <tr>
+                    <th>姓名</th>
+                    <th>部门</th>
+                    <th>分数</th>
+                    <th>评语</th>
+                    <th>时间</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for p in records %}
+                <tr>
+                    <td>{{ p[2] }}</td>
+                    <td>{{ p[3] }}</td>
+                    <td>{{ p[4] }}</td>
+                    <td>{{ p[5] }}</td>
+                    <td>{{ p[6] }}</td>
+                    <td>
+                        {% if session.role in ['admin', 'dept_admin'] %}
+                            <a href="/performance/edit/{{ p[0] }}" class="btn btn-sm btn-primary">编辑</a>
+                            <a href="/performance/delete/{{ p[0] }}" class="btn btn-sm btn-danger" onclick="return confirm('确定删除？')">删除</a>
+                        {% else %}
+                            <span class="text-muted">--</span>
+                        {% endif %}
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% endblock %}

@@ -1,0 +1,79 @@
+{% extends "layout.html" %}
+{% block title %}首页{% endblock %}
+
+{% block content %}
+
+<div class="row g-4 mb-4">
+    <div class="col-xl-3 col-md-6">
+        <div class="card border-0 h-100" style="background:#f1f5f9; border-radius:12px;">
+            <div class="card-body p-4">
+                <h6 class="text-muted fw-normal">教职工总数</h6>
+                <h1 class="mt-2 mb-0" style="font-size:28px; font-weight:600;">{{ total_emp }}</h1>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-3 col-md-6">
+        <div class="card border-0 h-100" style="background:#f1f5f9; border-radius:12px;">
+            <div class="card-body p-4">
+                <h6 class="text-muted fw-normal">今日已打卡</h6>
+                <h1 class="mt-2 mb-0" style="font-size:28px; font-weight:600;">{{ today_checkin }}</h1>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-3 col-md-6">
+        <div class="card border-0 h-100" style="background:#f1f5f9; border-radius:12px;">
+            <div class="card-body p-4">
+                <h6 class="text-muted fw-normal">总考勤记录</h6>
+                <h1 class="mt-2 mb-0" style="font-size:28px; font-weight:600;">{{ total_checkin }}</h1>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-xl-3 col-md-6">
+        <div class="card border-0 h-100" style="background:#f1f5f9; border-radius:12px;">
+            <div class="card-body p-4">
+                <h6 class="text-muted fw-normal">系统状态</h6>
+                <h1 class="mt-2 mb-0" style="font-size:28px; font-weight:600;">正常</h1>
+            </div>
+        </div>
+    </div>
+</div>
+
+<h4 class="mb-3">系统功能</h4>
+<div class="row g-4">
+    {% if session.role == 'admin' %}
+    <div class="col-lg-4 col-md-6">
+        <div class="card border-0 h-100" style="border-radius:12px;">
+            <div class="card-body p-4">
+                <h5 class="card-title">👥 人事管理</h5>
+                <p class="text-muted">教职工信息管理、部门管理</p>
+                <a href="/employees" class="btn btn-primary w-100">进入管理</a>
+            </div>
+        </div>
+    </div>
+
+    <div class="col-lg-4 col-md-6">
+        <div class="card border-0 h-100" style="border-radius:12px;">
+            <div class="card-body p-4">
+                <h5 class="card-title">📊 绩效考核</h5>
+                <p class="text-muted">绩效评分、记录管理</p>
+                <a href="/performance" class="btn btn-primary w-100">进入管理</a>
+            </div>
+        </div>
+    </div>
+    {% endif %}
+
+    <div class="col-lg-4 col-md-6">
+        <div class="card border-0 h-100" style="border-radius:12px;">
+            <div class="card-body p-4">
+                <h5 class="card-title">📅 考勤管理</h5>
+                <p class="text-muted">打卡、查看个人打卡记录</p>
+                <a href="/checkin/list" class="btn btn-primary w-100">进入查看</a>
+            </div>
+        </div>
+    </div>
+</div>
+
+{% endblock %}

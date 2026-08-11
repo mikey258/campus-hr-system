@@ -1,0 +1,90 @@
+{% extends "layout.html" %}
+{% block content %}
+<h2>员工管理</h2>
+
+<form class="d-flex my-3">
+  <input class="form-control me-2" name="search" value="{{search}}" placeholder="搜索姓名/部门">
+  <button class="btn btn-primary">搜索</button>
+  <a href="/employees" class="btn btn-secondary ms-2">重置</a>
+</form>
+
+<div class="card mb-3">
+  <div class="card-header">添加员工</div>
+  <div class="card-body">
+    <form method="post" action="/add">
+      <div class="row g-2">
+        <div class="col-md-2"><input name="name" class="form-control" placeholder="姓名" required></div>
+
+        <div class="col-md-2">
+          <select name="gender" class="form-control" required>
+            <option value="男">男</option>
+            <option value="女">女</option>
+          </select>
+        </div>
+
+        <div class="col-md-2">
+          <select name="dept" class="form-control" required>
+            <option value="">请选择部门</option>
+            <option>党务部</option>
+            <option>人事部</option>
+            <option>教务部</option>
+            <option>评建办</option>
+            <option>财务部</option>
+            <option>后勤部</option>
+            <option>招生就业部</option>
+            <option>武装部</option>
+          </select>
+        </div>
+
+        <div class="col-md-2"><input name="phone" class="form-control" placeholder="电话"></div>
+
+        <div class="col-md-2"><input name="position" class="form-control" placeholder="职位"></div>
+
+        <div class="col-md-2">
+          <select name="status" class="form-control">
+            <option value="在职">在职</option>
+            <option value="试用">试用</option>
+            <option value="离职">离职</option>
+          </select>
+        </div>
+
+        <div class="col-md-2"><button class="btn btn-success w-100">添加</button></div>
+      </div>
+    </form>
+  </div>
+</div>
+
+<table class="table table-bordered bg-white">
+  <tr>
+    <th>ID</th><th>姓名</th><th>性别</th><th>部门</th><th>电话</th><th>职位</th><th>基本工资</th><th>状态</th><th>操作</th>
+  </tr>
+  {% for e in employees %}
+  <tr>
+    <td>{{e[0]}}</td>
+    <td>{{e[1]}}</td>
+    <td>{{e[2]}}</td>
+    <td>{{e[5]}}</td>
+    <td>{{e[4]}}</td>
+    <td>{{e[6]}}</td>
+
+    <!-- ✅ 这里改成 e[7] 就对了！-->
+    <td><strong class="text-primary">{{ e[7] if e[7] else 0 }} 元</strong></td>
+
+    <td>
+      {% if e[9] == "在职" %}
+        <span class="badge bg-success">在职</span>
+      {% elif e[9] == "试用" %}
+        <span class="badge bg-warning">试用</span>
+      {% else %}
+        <span class="badge bg-danger">离职</span>
+      {% endif %}
+    </td>
+    <td>
+      <a class="btn btn-sm btn-info" href="/detail/{{e[0]}}">详情</a>
+      <a class="btn btn-sm btn-primary" href="/edit/{{e[0]}}">修改</a>
+      <a class="btn btn-sm btn-danger" href="/delete/{{e[0]}}" onclick="return confirm('确定删除？')">删除</a>
+    </td>
+  </tr>
+  {% endfor %}
+</table>
+{% endblock %}

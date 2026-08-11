@@ -1,0 +1,101 @@
+{% extends "layout.html" %}
+{% block title %}招聘管理{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header d-flex justify-content-between align-items-center">
+        <h5>招聘岗位管理</h5>
+        {% if session.role == 'admin' or session.dept == '人事部' %}
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#addModal">+ 新增岗位</button>
+        {% endif %}
+    </div>
+    <div class="card-body">
+        <table class="table table-bordered text-center">
+            <tr>
+                <th>ID</th>
+                <th>岗位名称</th>
+                <th>招聘部门</th>
+                <th>招聘人数</th>
+                <th>岗位要求</th>
+                <th>状态</th>
+                <th>创建时间</th>
+                {% if session.role == 'admin' or session.dept == '人事部' %}
+                <th>操作</th>
+                {% endif %}
+            </tr>
+            {% for r in records %}
+            <tr>
+                <td>{{r[0]}}</td>
+                <td>{{r[1]}}</td>
+                <td>{{r[2]}}</td>
+                <td>{{r[3]}}</td>
+                <td style="max-width:300px; white-space:pre-wrap;">{{r[4]}}</td>
+                <td>
+                    {% if r[5] == '招聘中' %}
+                    <span class="badge bg-success">招聘中</span>
+                    {% else %}
+                    <span class="badge bg-secondary">已结束</span>
+                    {% endif %}
+                </td>
+                <td>{{r[6]}}</td>
+                {% if session.role == 'admin' or session.dept == '人事部' %}
+                <td>
+                    <form method="post" action="/recruitment/status/{{r[0]}}" class="d-inline">
+                        <select name="status" onchange="this.form.submit()" class="form-select form-select-sm">
+                            <option value="招聘中" {% if r[5] == '招聘中' %}selected{% endif %}>招聘中</option>
+                            <option value="已结束" {% if r[5] == '已结束' %}selected{% endif %}>已结束</option>
+                        </select>
+                    </form>
+                    <a href="/recruitment/delete/{{r[0]}}" class="btn btn-sm btn-danger mt-1" onclick="return confirm('确定删除？')">删除</a>
+                </td>
+                {% endif %}
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+</div>
+
+<!-- 新增岗位模态框 -->
+<div class="modal fade" id="addModal" tabindex="-1">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5>新增招聘岗位</h5>
+                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <form method="post" action="/recruitment/add">
+                <div class="modal-body">
+                    <div class="mb-3">
+                        <label>岗位名称</label>
+                        <input type="text" name="job" class="form-control" required>
+                    </div>
+                    <div class="mb-3">
+                        <label>招聘部门</label>
+                        <select name="dept" class="form-control" required>
+                            <option value="人事部">人事部</option>
+                            <option value="教务部">教务部</option>
+                            <option value="后勤部">后勤部</option>
+                            <option value="党务部">党务部</option>
+                            <option value="财务部">财务部</option>
+                            <option value="招生就业部">招生就业部</option>
+                            <option value="武装部">武装部</option>
+                        </select>
+                    </div>
+                    <div class="mb-3">
+                        <label>招聘人数</label>
+                        <input type="number" name="num" class="form-control" required min="1">
+                    </div>
+                    <div class="mb-3">
+                        <label>岗位要求</label>
+                        <textarea name="requirement" class="form-control" rows="4" required></textarea>
+                    </div>
+                </div>
+                <div class="modal-footer">
+                    <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
+                    <button type="submit" class="btn btn-primary">保存</button>
+                </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

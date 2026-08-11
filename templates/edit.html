@@ -1,0 +1,47 @@
+{% extends "layout.html" %}
+{% block content %}
+<h2>修改员工信息</h2>
+<div class="card p-4">
+  <form method="post" action="/update/{{emp[0]}}">
+    <div class="mb-2"><label>姓名</label><input value="{{emp[1]}}" name="name" class="form-control"></div>
+    <div class="mb-2"><label>性别</label><input value="{{emp[2]}}" name="gender" class="form-control"></div>
+
+    <!-- 精准匹配系统的部门下拉框 -->
+    <div class="mb-2">
+      <label>部门</label>
+      <select name="dept" class="form-select">
+        <option value="党务部" {% if emp[5] == '党务部' %}selected{% endif %}>党务部</option>
+        <option value="人事部" {% if emp[5] == '人事部' %}selected{% endif %}>人事部</option>
+        <option value="教务部" {% if emp[5] == '教务部' %}selected{% endif %}>教务部</option>
+        <option value="评建办" {% if emp[5] == '评建办' %}selected{% endif %}>评建办</option>
+        <option value="财务部" {% if emp[5] == '财务部' %}selected{% endif %}>财务部</option>
+        <option value="后勤部" {% if emp[5] == '后勤部' %}selected{% endif %}>后勤部</option>
+        <option value="招生就业部" {% if emp[5] == '招生就业部' %}selected{% endif %}>招生就业部</option>
+        <option value="武装部" {% if emp[5] == '武装部' %}selected{% endif %}>武装部</option>
+      </select>
+    </div>
+
+    <div class="mb-2"><label>电话</label><input value="{{emp[4]}}" name="phone" class="form-control"></div>
+    <div class="mb-2"><label>职位</label><input value="{{emp[6]}}" name="position" class="form-control"></div>
+
+    {% if session.role == 'admin' or session.dept == '人事部' %}
+    <div class="mb-2">
+      <label>基本工资</label>
+      <input type="number" name="base_salary" class="form-control" value="{{emp[7]}}">
+    </div>
+    {% endif %}
+
+    <div class="mb-2">
+      <label>状态</label>
+      <select name="status" class="form-control">
+        <option {{'selected' if emp[9]=='在职' else ''}}>在职</option>
+        <option {{'selected' if emp[9]=='试用' else ''}}>试用</option>
+        <option {{'selected' if emp[9]=='离职' else ''}}>离职</option>
+      </select>
+    </div>
+
+    <button class="btn btn-primary mt-2">保存修改</button>
+    <a href="/employees" class="btn btn-secondary ms-2 mt-2">返回</a>
+  </form>
+</div>
+{% endblock %}

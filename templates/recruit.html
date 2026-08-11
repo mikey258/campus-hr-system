@@ -1,0 +1,83 @@
+{% extends "layout.html" %}
+{% block title %}招聘管理{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header d-flex justify-content-between">
+        <h5>招聘岗位</h5>
+        <button class="btn btn-primary" data-bs-toggle="modal" data-bs-target="#add">+ 新增岗位</button>
+    </div>
+    <div class="card-body">
+        <table class="table table-bordered text-center">
+            <tr>
+                <th>岗位</th>
+                <th>部门</th>
+                <th>需求人数</th>
+                <th>要求</th>
+                <th>状态</th>
+                <th>时间</th>
+                <th>操作</th>
+            </tr>
+            {% for item in data %}
+            <tr>
+                <td>{{item[1]}}</td>
+                <td>{{item[2]}}</td>
+                <td>{{item[3]}}</td>
+                <td style="white-space:pre-wrap; max-width:280px; text-align:left;">{{item[4]}}</td>
+                <td>
+                    <span class="badge bg-success">{{item[5]}}</span>
+                </td>
+                <td>{{item[6]}}</td>
+                <td>
+                    <a href="/recruit/del/{{item[0]}}" class="btn btn-sm btn-danger" onclick="return confirm('确定删除？')">删除</a>
+                </td>
+            </tr>
+            {% endfor %}
+        </table>
+    </div>
+</div>
+
+<div class="modal fade" id="add">
+    <div class="modal-dialog">
+        <div class="modal-content">
+            <div class="modal-header">
+                <h5>新增招聘岗位</h5>
+            </div>
+            <form method="post" action="/recruit/add">
+            <div class="modal-body">
+                <div class="mb-2">
+                    <label>岗位名称</label>
+                    <input type="text" name="job" class="form-control" required>
+                </div>
+                <div class="mb-2">
+                    <label>招聘部门</label>
+                    <select name="dept" class="form-control" required>
+                        <option value="党务部">党务部</option>
+                        <option value="人事部">人事部</option>
+                        <option value="教务部">教务部</option>
+                        <option value="评建办">评建办</option>
+                        <option value="财务部">财务部</option>
+                        <option value="后勤部">后勤部</option>
+                        <option value="招生就业部">招生就业部</option>
+                        <option value="武装部">武装部</option>
+                    </select>
+                </div>
+
+                <div class="mb-2">
+                    <label>需求人数</label>
+                    <input type="number" name="need_num" class="form-control" required>
+                </div>
+                <div class="mb-2">
+                    <label>岗位要求</label>
+                    <textarea name="requirement" class="form-control" rows="4" required></textarea>
+                </div>
+            </div>
+            <div class="modal-footer">
+                <button type="submit" class="btn btn-primary">保存</button>
+                <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
+            </div>
+            </form>
+        </div>
+    </div>
+</div>
+{% endblock %}

@@ -1,0 +1,84 @@
+{% extends "layout.html" %}
+{% block title %}薪资管理{% endblock %}
+
+{% block content %}
+<div class="card mb-3">
+    <div class="card-header bg-primary text-white">薪资管理</div>
+    <div class="card-body">
+
+        {# ---------- 新增：月份筛选器 ---------- #}
+        <div class="row align-items-center mb-3">
+            <div class="col-auto">
+                <form method="get" action="/salary" class="row g-3 align-items-center">
+                    <div class="col-auto">
+                        <label for="month" class="col-form-label">选择月份：</label>
+                    </div>
+                    <div class="col-auto">
+                        <input type="month" id="month" name="month" value="{{ selected_month }}" class="form-control">
+                    </div>
+                    <div class="col-auto">
+                        <button type="submit" class="btn btn-primary">查询</button>
+                    </div>
+                </form>
+            </div>
+        </div>
+        {# ---------- 新增结束 ---------- #}
+
+        {% if session.role in ['admin','dept_admin'] %}
+        {# 修改：一键计算全部按钮带上 month 参数 #}
+        <a href="/auto_calc_salary?month={{ selected_month }}" class="btn btn-primary mb-2" onclick="return confirm('计算全部员工薪资？')">
+            一键计算全部
+        </a>
+
+        <div class="d-inline-block ms-3">
+            <!-- 手动输入姓名 -->
+            <input type="text" id="username" placeholder="请输入员工姓名" class="form-control d-inline w-auto">
+            {# 修改：计算此人按钮的 onclick 中带上 month 参数 #}
+            <button class="btn btn-warning" onclick="calcOne()">计算此人</button>
+        </div>
+        {% endif %}
+
+        <table class="table table-bordered text-center mt-3">
+            <thead>
+                <tr>
+                    <th>姓名</th>
+                    <th>部门</th>
+                    <th>基本工资</th>
+                    <th>考勤扣款</th>
+                    <th>绩效奖金</th>
+                    <th>实发工资</th>
+                    <th>月份</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for r in records %}
+                <tr>
+                    <td>{{r[1]}}</td>
+                    <td>{{r[2]}}</td>
+                    <td>{{r[4]}}</td>
+                    <td class="text-danger">{{r[5]}}</td>
+                    <td class="text-success">{{r[6]}}</td>
+                    <td><b>{{r[7]}}</b></td>
+                    <td>{{r[3]}}</td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+<script>
+function calcOne(){
+    let name = document.getElementById('username').value.trim();
+    if(!name){
+        alert('请输入员工姓名');
+        return;
+    }
+    if(confirm('确定计算【' + name + '】的薪资？')){
+        // 修改：跳转时加上当前月份参数
+        let month = '{{ selected_month }}';
+        window.location.href = '/auto_calc_salary?name=' + name + '&month=' + month;
+    }
+}
+</script>
+{% endblock %}

@@ -1,0 +1,19 @@
+{% extends "layout.html" %}
+{% block content %}
+
+<h2>部门管理</h2>
+<div class="row mt-3">
+{% for dept in departments %}
+    <div class="col-md-4 mb-3">
+        <a href="/department/{{ dept }}" class="text-decoration-none">
+            <div class="card text-center p-4"
+                 style="background-color:#cbd5e1; color:#333; border:none; border-radius:8px;">
+                <h4>{{ dept }}</h4>
+                <p class="mb-0">点击查看员工</p>
+            </div>
+        </a>
+    </div>
+{% endfor %}
+</div>
+
+{% endblock %}

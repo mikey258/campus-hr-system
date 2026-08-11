@@ -1,0 +1,58 @@
+{% extends "layout.html" %}
+
+{% block title %}{{ dept_name }} - 部门详情{% endblock %}
+
+{% block content %}
+
+<div style="margin-bottom: 15px;">
+    <button class="btn btn-secondary" onclick="window.location.href='/departments'">
+        ← 返回部门列表
+    </button>
+</div>
+
+<div class="alert alert-info">
+    <h4>📂 部门：{{ dept_name }}</h4>
+    <p> {{ dept_name }} 欢迎你的到来</p>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        {{ dept_name }} 部门员工列表
+    </div>
+    <div class="card-body">
+        <table class="table table-striped table-bordered">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>姓名</th>
+                    <th>性别</th>
+                    <th>部门</th>
+                    <th>电话</th>
+                    <th>职位</th>
+                    <th>状态</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% if employees %}
+                {% for emp in employees %}
+                <tr>
+                    <td>{{ emp[0] }}</td>
+                    <td>{{ emp[1] }}</td>
+                    <td>{{ emp[2] }}</td>
+                    <td>{{ emp[3] }}</td>
+                    <td>{{ emp[4] }}</td>
+                    <td>{{ emp[5] }}</td>
+                    <td>{{ emp[6] }}</td>
+                </tr>
+                {% endfor %}
+                {% else %}
+                <tr>
+                    <td colspan="7" class="text-center text-muted">该部门暂无员工</td>
+                </tr>
+                {% endif %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% endblock %}

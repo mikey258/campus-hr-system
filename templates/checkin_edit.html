@@ -1,0 +1,41 @@
+{% extends "layout.html" %}
+{% block title %}修改考勤{% endblock %}
+
+{% block content %}
+<div class="card">
+    <div class="card-header">修改打卡信息</div>
+    <div class="card-body">
+        <form method="post">
+            <div class="mb-3">
+                <label>姓名</label>
+                <input type="text" class="form-control" value="{{ record[2] }}" disabled>
+            </div>
+            <div class="mb-3">
+                <label>部门</label>
+                <input type="text" class="form-control" value="{{ record[3] }}" disabled>
+            </div>
+            <div class="mb-3">
+                <label>打卡时间</label>
+                <input type="datetime-local" name="time" class="form-control"
+                       value="{{ record[4].replace(' ','T') }}" required>
+            </div>
+            <div class="mb-3">
+                <label>考勤状态</label>
+                <select name="status" class="form-control">
+                    <option value="正常" {% if record[5]=='正常' %}selected{% endif %}>正常</option>
+                    <option value="迟到" {% if record[5]=='迟到' %}selected{% endif %}>迟到</option>
+                    <option value="事假" {% if record[5]=='事假' %}selected{% endif %}>事假</option>
+                    <option value="病假" {% if record[5]=='病假' %}selected{% endif %}>病假</option>
+                    <option value="旷工" {% if record[5]=='旷工' %}selected{% endif %}>旷工</option>
+                </select>
+            </div>
+            <div class="mb-3">
+                <label>备注</label>
+                <input type="text" name="comment" class="form-control" value="{{ record[6] }}">
+            </div>
+            <button class="btn btn-primary">保存</button>
+            <a href="/checkin/list" class="btn btn-secondary">返回</a>
+        </form>
+    </div>
+</div>
+{% endblock %}

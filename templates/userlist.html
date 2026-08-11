@@ -1,0 +1,77 @@
+{% extends "layout.html" %}
+{% block title %}用户管理{% endblock %}
+
+{% block content %}
+
+<div class="card mb-3">
+    <div class="card-header">
+        用户搜索
+    </div>
+    <div class="card-body">
+        <form method="get" action="/userlist" class="d-flex gap-2">
+            <input type="text" name="keyword" class="form-control form-control-sm" placeholder="输入账号/姓名搜索" value="{{keyword}}">
+            <button class="btn btn-sm btn-primary">搜索</button>
+            <a href="/userlist" class="btn btn-sm btn-secondary">重置</a>
+        </form>
+    </div>
+</div>
+
+<div class="card">
+    <div class="card-header">
+        用户列表（仅超级管理员可设置角色）
+    </div>
+    <div class="card-body">
+        <table class="table table-bordered">
+            <thead>
+                <tr>
+                    <th>ID</th>
+                    <th>账号</th>
+                    <th>姓名</th>
+                    <th>角色</th>
+                    <th>部门</th>
+                    <th>操作</th>
+                </tr>
+            </thead>
+            <tbody>
+                {% for u in users %}
+                <tr>
+                    <td>{{u[0]}}</td>
+                    <td>{{u[1]}}</td>
+                    <td>{{u[2]}}</td>
+                    <td>{{u[3]}}</td>
+                    <td>{{u[4]}}</td>
+                    <td class="d-flex gap-1 align-items-center">
+
+                        {% if u[3] != 'admin' %}
+                        <form method="post" action="/set_role/{{u[0]}}" class="d-flex gap-1">
+                            <select name="role" class="form-select form-select-sm" style="width:110px">
+                                <option value="user" {% if u[3]=='user' %}selected{% endif %}>普通用户</option>
+                                <option value="dept_admin" {% if u[3]=='dept_admin' %}selected{% endif %}>部门管理员</option>
+                            </select>
+                            <select name="dept" class="form-select form-select-sm" style="width:110px">
+                                <option value="党务部" {% if u[4]=='党务部' %}selected{% endif %}>党务部</option>
+                                <option value="人事部" {% if u[4]=='人事部' %}selected{% endif %}>人事部</option>
+                                <option value="教务部" {% if u[4]=='教务部' %}selected{% endif %}>教务部</option>
+                                <option value="评建办" {% if u[4]=='评建办' %}selected{% endif %}>评建办</option>
+                                <option value="财务部" {% if u[4]=='财务部' %}selected{% endif %}>财务部</option>
+                                <option value="后勤部" {% if u[4]=='后勤部' %}selected{% endif %}>后勤部</option>
+                                <option value="招生就业部" {% if u[4]=='招生就业部' %}selected{% endif %}>招生就业部</option>
+                                <option value="武装部" {% if u[4]=='武装部' %}selected{% endif %}>武装部</option>
+                            </select>
+                            <button class="btn btn-sm btn-primary">保存</button>
+                        </form>
+
+                        <a href="/user/delete/{{u[0]}}" class="btn btn-sm btn-danger" onclick="return confirm('确定删除该用户吗？')">删除</a>
+                        {% else %}
+                        <span class="text-muted">系统管理员，不可修改</span>
+                        {% endif %}
+
+                    </td>
+                </tr>
+                {% endfor %}
+            </tbody>
+        </table>
+    </div>
+</div>
+
+{% endblock %}

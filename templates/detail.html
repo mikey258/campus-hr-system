@@ -1,0 +1,14 @@
+{% extends "layout.html" %}
+{% block content %}
+<h2>员工详情</h2>
+<div class="card p-4">
+  <p><strong>ID：</strong>{{emp[0]}}</p>
+  <p><strong>姓名：</strong>{{emp[1]}}</p>
+  <p><strong>性别：</strong>{{emp[2]}}</p>
+  <p><strong>部门：</strong>{{emp[5]}}</p>
+  <p><strong>电话：</strong>{{emp[4]}}</p>
+  <p><strong>职位：</strong>{{emp[6]}}</p>
+  <p><strong>状态：</strong>{{emp[9]}}</p>
+</div>
+<a class="btn btn-primary mt-3" href="/employees">返回</a>
+{% endblock %}
