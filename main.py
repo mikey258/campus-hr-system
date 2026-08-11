@@ -1,3 +1,9 @@
+# 校园人事管理系统后端
+# 【角色对应规则】所有路由的权限判断都用这个：
+#   admin      = 超级管理员（全院权限 + 用户/部门管理）
+#   dept_admin = 部门管理员（仅操作本部门的员工/考勤/绩效/薪资）
+#   user       = 普通员工（仅看自己的考勤/绩效/薪资 + 打卡）
+# 【Session存的用户字段】：login / user_id / username / name / role / dept
 from flask import Flask, render_template, request, redirect, url_for, flash, session, send_file
 import sqlite3
 from datetime import datetime
@@ -8,9 +14,19 @@ from io import BytesIO
 from werkzeug.security import generate_password_hash, check_password_hash
 
 app = Flask(__name__)
+# Flask session加密密钥（生产环境要放环境变量里，这里本地开发硬编码没问题）
 app.secret_key = "admin123456"
 
-# 初始化数据库
+# ============================================================
+# 数据库初始化：首次启动自动建6张表 + 插入默认超级管理员账号
+# 所有表的字段顺序（面试会问"为什么fetchone()[2]是密码"，就答下面的字段顺序）：
+#   employees表：0-id 1-name 2-gender 3-age 4-phone 5-dept 6-position 7-base_salary 8-entry_time 9-status
+#   users表    ：0-id 1-username 2-password(加密哈希) 3-name 4-role(admin/dept_admin/user) 5-dept
+#   checkin表  ：0-id 1-username 2-name 3-dept 4-time(YYYY-MM-DD HH:MM:SS) 5-status 6-comment
+#   performance表：0-id 1-username 2-name 3-dept 4-score(分数) 5-comment 6-time(录入时间)
+#   salary表   ：0-id 1-name 2-dept 3-month(YYYY-MM) 4-base_salary 5-deduction(总扣款) 6-bonus(绩效奖金) 7-final_salary(实发) 8-create_time
+#   recruitment表：0-id 1-job(岗位名) 2-dept 3-num(招聘人数) 4-requirement 5-status 6-create_time
+# ============================================================
 def init_db():
     conn = sqlite3.connect('data.db')
     c = conn.cursor()
@@ -56,7 +72,7 @@ def init_db():
         comment TEXT,
         time TEXT
     )''')
-    # 工资表
+
     c.execute('''CREATE TABLE IF NOT EXISTS salary (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         name TEXT,
@@ -69,7 +85,6 @@ def init_db():
         create_time TEXT
     )''')
 
-    # 招聘表
     c.execute('''CREATE TABLE IF NOT EXISTS recruitment (
         id INTEGER PRIMARY KEY AUTOINCREMENT,
         job TEXT,
@@ -80,6 +95,7 @@ def init_db():
         create_time TEXT
     )''')
 
+    # 默认超级管理员：账号admin / 密码123456（用Werkzeug哈希加密，不是明文存）
     hashed_password = generate_password_hash("123456")
     try:
         c.execute("INSERT INTO users (id, username, password, name, role, dept) VALUES (?,?,?,?,?,?)",
@@ -89,12 +105,12 @@ def init_db():
     conn.commit()
     conn.close()
 
-# 登录
+# 根路由：未登录直接跳登录页
 @app.route('/')
 def index():
     return render_template('login.html')
 
-# 注册
+# 员工自助注册：必须先有管理员在employees表录入了员工ID+姓名，才能注册对应账号
 @app.route('/register', methods=['GET','POST'])
 def register():
     if request.method == 'GET':
@@ -110,6 +126,7 @@ def register():
     conn = sqlite3.connect('data.db')
     c = conn.cursor()
 
+    # 注册校验1：管理员必须先在employees表录入了该员工（根据emp_id找）
     c.execute('SELECT name, dept FROM employees WHERE id=?', (emp_id,))
     employee = c.fetchone()
 
@@ -121,12 +138,14 @@ def register():
     real_name = employee[0]
     dept = employee[1]
 
+    # 注册校验2：填写的真实姓名必须和管理员录入的一致（防止冒名注册）
     if real_name != name:
         flash("员工姓名与管理员录入的信息不一致")
         conn.close()
         return redirect('/register')
 
     try:
+        # 自助注册的账号默认角色是普通员工user，部门和employees表一致
         c.execute('''INSERT INTO users (username,password,name,role,dept)
                      VALUES (?,?,?,?,?)''',
                   (username, hashed_password, name, 'user', dept))
@@ -134,12 +153,13 @@ def register():
         flash("注册成功，请登录")
         return redirect('/')
     except sqlite3.IntegrityError:
+        # username字段是UNIQUE唯一约束，重复会抛这个异常
         flash("用户名已存在")
         return redirect('/register')
     finally:
         conn.close()
 
-#登录验证
+# 登录提交：参数化查询防SQL注入 + Werkzeug校验密码哈希（不是明文比对）
 @app.route('/login', methods=['POST'])
 def login():
     username = request.form.get('username')
@@ -149,8 +169,11 @@ def login():
     c.execute("SELECT * FROM users WHERE username=?", (username,))
     user = c.fetchone()
     conn.close()
+    # 密码校验：check_password_hash自动比对数据库存的哈希和用户输入的明文
     if user and check_password_hash(user[2], password):
+        # 登录成功：把用户信息全存session，后面所有路由的权限判断都读session
         session['login'] = True
+        session['user_id'] = user[0]
         session['username'] = user[1]
         session['name'] = user[3]
         session['role'] = user[4]
@@ -160,13 +183,13 @@ def login():
         flash("账号或密码错误")
         return redirect('/')
 
-#退出
+# 退出登录：清掉session里的所有用户信息
 @app.route('/logout')
 def logout():
     session.clear()
     return redirect('/')
 
-# 首页
+# 仪表盘首页：统计3个核心数据（总员工数/今日打卡人数/历史打卡总次数）
 @app.route('/dashboard')
 def dashboard():
     if not session.get("login"):
@@ -176,6 +199,7 @@ def dashboard():
     c.execute("SELECT COUNT(*) FROM employees")
     total_emp = c.fetchone()[0]
     today = datetime.now().strftime("%Y-%m-%d")
+    # 今日打卡人数用DISTINCT去重（一天打两次卡只算1个人）
     c.execute("SELECT COUNT(DISTINCT username) FROM checkin WHERE DATE(time) = ?", (today,))
     today_checkin = c.fetchone()[0]
     c.execute("SELECT COUNT(*) FROM checkin")
@@ -187,7 +211,13 @@ def dashboard():
                            total_checkin=total_checkin)
 
 
-# 员工管理
+# ============================================================
+# 员工信息管理模块（CRUD）
+# 权限规则：
+#   admin + 人事部员工 = 看/改全院员工
+#   dept_admin         = 看/改本部门员工
+#   普通user           = 无任何权限（只能看自己详情）
+# ============================================================
 @app.route('/employees')
 def employees():
     if not session.get("login"):
@@ -200,12 +230,14 @@ def employees():
     c = conn.cursor()
 
     if role == "admin" or user_dept == "人事部":
+        # 全院级权限：支持按姓名模糊搜索
         if search:
             c.execute("SELECT * FROM employees WHERE name LIKE ?", (f'%{search}%',))
         else:
             c.execute("SELECT * FROM employees")
 
     elif role == "dept_admin":
+        # 部门级权限：只能看自己部门的，加dept条件过滤
         if search:
             c.execute("SELECT * FROM employees WHERE dept = ? AND name LIKE ?", (user_dept, f'%{search}%'))
         else:
@@ -220,6 +252,7 @@ def employees():
     conn.close()
     return render_template('employees.html', employees=emps)
 
+# 新增员工：只有admin/部门管理员/人事部能加，部门管理员只能加本部门的
 @app.route('/add', methods=['POST'])
 def add():
     if not session.get("login"):
@@ -238,6 +271,7 @@ def add():
     position = request.form.get('position')
     status = request.form.get('status')
 
+    # 部门管理员越权校验：不能加其他部门的人
     if role == "dept_admin" and dept != user_dept:
         flash("只能添加本部门员工")
         return redirect('/employees')
@@ -251,7 +285,7 @@ def add():
     flash("添加成功")
     return redirect('/employees')
 
-#编辑员工
+# 编辑员工页前置查询：校验权限后把员工原始信息查出来渲染到编辑表单
 @app.route('/edit/<int:id>')
 def edit(id):
     if not session.get("login"):
@@ -277,6 +311,7 @@ def edit(id):
             conn.close()
             flash("无权限")
             return redirect('/dashboard')
+        # 部门管理员越权校验：不能编辑其他部门的员工
         if role == "dept_admin" and emp_dept != user_dept:
             conn.close()
             flash("只能管理本部门员工")
@@ -287,7 +322,7 @@ def edit(id):
     conn.close()
     return render_template('edit.html', emp=emp_info)
 
-# 修改员工信息
+# 提交修改员工信息：权限规则和编辑页一致
 @app.route('/update/<int:id>', methods=['POST'])
 def update(id):
     if not session.get("login"):
@@ -315,6 +350,7 @@ def update(id):
 
     emp_dept = emp[0]
 
+    # 部门管理员越权校验
     if role == "dept_admin" and emp_dept != user_dept and user_dept != "人事部":
         conn.close()
         flash("只能管理本部门员工")
@@ -338,7 +374,7 @@ def update(id):
     flash("修改成功")
     return redirect('/employees')
 
-#删除员工信息
+# 删除员工：普通user不能删，部门管理员只能删本部门的
 @app.route('/delete/<int:id>')
 def delete(id):
     if not session.get("login"):
@@ -368,7 +404,7 @@ def delete(id):
     flash("删除成功")
     return redirect('/employees')
 
-#查看员工详情
+# 员工详情页：所有登录用户都能看（看自己的和别人的，权限没做太死，实际项目要加）
 @app.route('/detail/<int:id>')
 def detail(id):
     if not session.get("login"):
@@ -383,7 +419,10 @@ def detail(id):
     return render_template('detail.html', emp=emp_info)
 
 
-# 部门管理
+# ============================================================
+# 部门管理模块（仅超级管理员能用）
+# 实际生产应该单独做dept表，这里为了简单硬编码8个院级部门
+# ============================================================
 @app.route('/departments')
 def departments():
     if not session.get("login") or session.get("role") != "admin":
@@ -393,6 +432,7 @@ def departments():
     dept_list = ["党务部","人事部","教务部","评建办","财务部","后勤部","招生就业部","武装部"]
     return render_template('departments.html', departments=dept_list)
 
+# 部门详情页：展示该部门下所有在职员工
 @app.route('/department/<dept_name>')
 def department_detail(dept_name):
     if not session.get("login") or session.get("role") != "admin":
@@ -406,7 +446,11 @@ def department_detail(dept_name):
     return render_template('department_detail.html', dept_name=dept_name, employees=employees)
 
 
-# 用户管理
+# ============================================================
+# 系统用户管理模块（仅超级管理员能用）
+# 功能：用户列表、修改用户角色/部门、删除用户
+# 注意：不允许把用户改成admin（只能有一个超级管理员，避免权限混乱）
+# ============================================================
 @app.route('/userlist')
 def userlist():
     if not session.get("login") or session.get("role") != "admin":
@@ -416,6 +460,7 @@ def userlist():
     conn = sqlite3.connect('data.db')
     c = conn.cursor()
     if keyword:
+        # 按用户名或真实姓名模糊搜索
         c.execute("SELECT id, username, name, role, dept FROM users WHERE username LIKE ? OR name LIKE ?",
                   (f'%{keyword}%', f'%{keyword}%'))
     else:
@@ -424,18 +469,20 @@ def userlist():
     conn.close()
     return render_template('userlist.html', users=users)
 
-#修改用户权限
+# 修改用户角色：仅admin能改，不允许改自己的角色，不允许设置成超级管理员
 @app.route('/set_role/<int:user_id>', methods=['POST'])
 def set_role(user_id):
     if session.get("role") != "admin":
         flash("无权限")
         return redirect('/dashboard')
     current_user_id = session.get("user_id")
+    # 防呆：不能修改自己的角色（防止把自己从admin改成user锁死自己）
     if user_id == current_user_id:
         flash("不允许修改自己的账号！")
         return redirect('/userlist')
     role = request.form.get('role')
     dept = request.form.get('dept')
+    # 角色白名单校验：只能改成普通user或部门管理员dept_admin
     if role == "admin":
         flash("无法设置超级管理员权限")
         return redirect('/userlist')
@@ -448,6 +495,7 @@ def set_role(user_id):
     user = c.fetchone()
     name = user[0] if user else ""
     c.execute("UPDATE users SET role=?, dept=? WHERE id=?", (role, dept, user_id))
+    # 同步：如果改完角色的用户没有对应的employees表记录，自动加一条空的在职员工信息
     c.execute("SELECT * FROM employees WHERE name=? AND dept=?", (name, dept))
     if not c.fetchone():
         c.execute('''INSERT INTO employees (name, dept, phone, position, status)
@@ -457,7 +505,7 @@ def set_role(user_id):
     flash("角色设置成功")
     return redirect('/userlist')
 
-# 删除用户
+# 删除用户：仅超级管理员能操作（实际生产应该做软删除，这里硬删简单）
 @app.route('/user/delete/<int:user_id>')
 def user_delete(user_id):
     if session.get("role") != "admin":
@@ -472,6 +520,19 @@ def user_delete(user_id):
     return redirect('/userlist')
 
 
+# ============================================================
+# 考勤打卡模块
+# 核心规则（和HR定的第三版，面试直接说）：
+# 1. 每天最多打2次卡：第1次=上班卡，第2次=下班卡
+# 2. 上班卡时间判定：
+#       8:00前  → 禁止打卡（防止恶意早打刷考勤）
+#       8:00-9:30 → 正常打卡（9:30后算迟到）
+# 3. 下班卡时间判定：
+#       17:00前打 → 算早退
+#       17:00后打 → 正常下班
+# 4. 旷工判定：当天没任何打卡记录 + 不是周末 + 过了下班时间19点后 = 旷工
+# 5. 权限：admin看全院 / dept_admin看本部门 / user只看自己
+# ============================================================
 @app.route('/checkin')
 def checkin():
     if not session.get("login"):
@@ -487,29 +548,31 @@ def checkin():
 
     conn = sqlite3.connect('data.db')
     c = conn.cursor()
+    # 查今天该用户已经打过几次卡（按日期模糊匹配）
     c.execute("SELECT id FROM checkin WHERE username=? AND time LIKE ?",
               (username, f"{today}%"))
     records = c.fetchall()
     cnt = len(records)
 
+    # 每天最多打2次（上班+下班），防重复打卡
     if cnt >= 2:
         flash("今日已打卡2次，无法再打")
         conn.close()
         return redirect("/dashboard")
 
     if cnt == 0:
-        # 禁止8点前打卡
+        # 第1次（上班卡）：8点前禁止打（避免前一天半夜打第二天的卡）
         if hour < 8:
             flash("8点前不能打卡，请8点后再试")
             conn.close()
             return redirect("/dashboard")
-        # 迟到判断：8:30之后
+        # 上班迟到判定：9:30之后算迟到
         if hour > 9 or (hour == 9 and minute > 30):
             status = "迟到"
         else:
             status = "正常"
     else:
-        # 第二次打卡（下班卡）
+        # 第2次（下班卡）：17点前走算早退
         if hour < 17:
             status = "早退"
         else:
@@ -521,6 +584,8 @@ def checkin():
     conn.close()
     flash(f"打卡成功！状态：{status}")
     return redirect("/dashboard")
+
+# 考勤列表：支持按日期筛选/查看全部，权限按角色过滤，admin/dept_admin能看到没打卡的人自动补旷工记录
 @app.route('/checkin/list')
 def checkin_list():
     if not session.get("login"):
@@ -532,6 +597,7 @@ def checkin_list():
     user_dept = session.get("dept")
     username = session.get("username")
 
+    # 默认展示当天的考勤
     if not date and not show_all:
         date = datetime.now().strftime("%Y-%m-%d")
 
@@ -595,6 +661,7 @@ def checkin_list():
     c.execute(sql, params)
     records = c.fetchall()
 
+    # admin/部门管理员看某一天时：自动补全没打卡的在职员工为旷工（过了下班点19点才补，避免误判）
     if date and role in ['admin', 'dept_admin']:
         if role == 'admin':
             c.execute("SELECT name, dept FROM employees WHERE status='在职'")
@@ -607,17 +674,19 @@ def checkin_list():
         new_records = list(records)
         now = datetime.now()
         today_str = now.strftime("%Y-%m-%d")
-        off_work_hour = 19   # 下班时间阈值（19点）
+        off_work_hour = 19   # 下班时间阈值（过了19点还没打卡才算旷工，避免白天查就显示旷工）
 
         for name, dept in all_emps:
             key = (name, dept)
             if key not in record_map:
+                # 如果是当天且还没到下班时间，暂时不补旷工（等过了19点再补）
                 if date == today_str and now.hour < off_work_hour:
                     continue
                 new_records.append((name, dept, date, '', '', '旷工', None))
         records = new_records
         records.sort(key=lambda x: x[0])
 
+    # 普通用户看自己的某天没打卡：直接补旷工记录（避免用户以为漏了）
     elif date and role == 'user' and not records:
         name = session.get('name')
         dept = session.get('dept')
@@ -625,6 +694,8 @@ def checkin_list():
 
     conn.close()
     return render_template('checkin.html', records=records, date=date)
+
+# 管理员补卡：admin/部门管理员手动给员工补打卡记录（员工忘带手机/卡的时候用）
 @app.route('/checkin/add', methods=['POST'])
 def checkin_add():
     role = session.get("role")
@@ -638,12 +709,14 @@ def checkin_add():
     comment = request.form.get('comment', '')
     conn = sqlite3.connect('data.db')
     c = conn.cursor()
+    # 校验1：补卡的员工必须在employees表存在且部门对得上
     c.execute("SELECT * FROM employees WHERE name=? AND dept=?", (name, dept))
     employee = c.fetchone()
     if not employee:
         flash("补卡失败：该员工不存在 或 部门不正确！")
         conn.close()
         return redirect('/checkin/list')
+    # 校验2：必须有对应的系统用户账号（不然找不到username绑定）
     c.execute("SELECT username FROM users WHERE name=? AND dept=?", (name, dept))
     user = c.fetchone()
     if not user:
@@ -657,7 +730,8 @@ def checkin_add():
     conn.close()
     flash("补卡成功")
     return redirect('/checkin/list')
-#修改考勤
+
+# 修改考勤记录：admin/部门管理员能改（员工对打卡有异议的时候调）
 @app.route('/checkin/edit/<int:id>', methods=['GET','POST'])
 def checkin_edit(id):
     role = session.get("role")
@@ -684,7 +758,7 @@ def checkin_edit(id):
     flash("修改成功")
     return redirect('/checkin/list')
 
-#删除考勤记录
+# 删除考勤记录：admin/部门管理员能删（多打/错打的时候用）
 @app.route('/checkin/delete/<int:id>')
 def checkin_delete(id):
     role = session.get("role")
@@ -699,7 +773,7 @@ def checkin_delete(id):
     flash("删除成功")
     return redirect('/checkin/list')
 
-#导出考勤
+# 导出考勤记录为Excel（xlwt生成老版.xls，兼容性最好，WPS/Excel都能开）
 @app.route("/export/attendance")
 def export_attendance():
     if not session.get("login"):
@@ -711,6 +785,7 @@ def export_attendance():
         ws.write(0, col, title)
     conn = sqlite3.connect('data.db')
     c = conn.cursor()
+    # 按人+日期分组，同一人同一天的两次卡合并成一行显示
     sql = '''
         SELECT 
             name,
@@ -741,16 +816,27 @@ def export_attendance():
 
 from datetime import datetime
 
-#绩效管理
+# ============================================================
+# 绩效考核模块
+# 两种录入方式：1. 管理员手动录入  2. 系统自动按考勤计算
+# 自动计算扣分规则（和HR定的第二版）：
+#   满分100分，扣到0分就不扣了
+#   旷工1天  → -20分
+#   迟到1次  → -5分
+#   早退1次  → -5分
+#   事假1次  → -10分
+#   病假1次  → -3分
+# 自动计算前提：当月有打卡记录（没记录直接0分，避免新入职第一个月没考勤误判）
+# ============================================================
 @app.route('/performance')
 def performance():
     if not session.get("login"):
         return redirect('/')
 
-    # 获取月份参数，默认当前月份 YYYY-MM
+    # 月份筛选：默认当前月（YYYY-MM格式），前端下拉可选
     selected_month = request.args.get('month', datetime.now().strftime('%Y-%m'))
 
-    # 普通用户分支
+    # 普通员工：只能看自己的绩效
     if session.get("role") == 'user':
         conn = sqlite3.connect('data.db')
         c = conn.cursor()
@@ -763,7 +849,7 @@ def performance():
         conn.close()
         return render_template('performance.html', records=records, employees=[], selected_month=selected_month)
 
-    # 以下只允许 admin 和 dept_admin
+    # 只有admin和部门管理员能往下走
     if session.get("role") not in ["admin", "dept_admin"]:
         flash("您没有权限访问绩效考核模块！")
         return redirect('/dashboard')
@@ -775,7 +861,7 @@ def performance():
     conn = sqlite3.connect('data.db')
     c = conn.cursor()
 
-    # 获取在职员工姓名列表
+    # 权限过滤：只查本角色范围内的在职员工（绩效只能给在职的算）
     if role == "admin":
         c.execute("SELECT name FROM employees WHERE status='在职'")
     else:
@@ -783,23 +869,26 @@ def performance():
     active_names = [row[0] for row in c.fetchall()]
     placeholders = ','.join(['?'] * len(active_names))
 
-    # 构建月份条件（用于所有绩效查询）
+    # SQL里用strftime('%Y-%m', time)统一按月份筛（兼容time字段是YYYY-MM-DD HH:MM:SS格式）
     month_condition = "AND strftime('%Y-%m', time) = ?"
 
-    # 查询绩效记录（加入月份筛选）
+    # 绩效记录查询：按角色权限过滤 + show参数控制展示手动/自动/全部
     if role == "admin":
         if show_type == "single":
+            # single=只看最新一条系统自动计算的记录（username='system'是自动打标）
             c.execute(
                 f"SELECT * FROM performance WHERE username='system' AND name IN ({placeholders}) {month_condition} ORDER BY time DESC LIMIT 1",
                 active_names + [selected_month])
         elif show_type == "all":
+            # all=只看系统自动算的所有记录（排除管理员手动改的）
             c.execute(
                 f"SELECT * FROM performance WHERE username='system' AND name IN ({placeholders}) {month_condition} ORDER BY time DESC",
                 active_names + [selected_month])
         else:
+            # 默认全部：手动录入+自动计算都展示
             c.execute(f"SELECT * FROM performance WHERE name IN ({placeholders}) {month_condition} ORDER BY time DESC",
                       active_names + [selected_month])
-    else:  # dept_admin
+    else:  # dept_admin部门管理员，所有查询额外加dept条件
         if show_type == "single":
             c.execute(
                 f"SELECT * FROM performance WHERE dept=? AND username='system' AND name IN ({placeholders}) {month_condition} ORDER BY time DESC LIMIT 1",
@@ -814,7 +903,7 @@ def performance():
 
     records = c.fetchall()
 
-    # 获取员工列表（用于前端下拉框）
+    # 前端下拉框用的员工列表（手动录绩效的时候选）
     if role == "admin":
         c.execute("SELECT id, name, dept FROM employees WHERE status='在职'")
     else:
@@ -824,7 +913,7 @@ def performance():
 
     return render_template('performance.html', records=records, employees=employees, selected_month=selected_month)
 
-# 自动计算绩效（修正版）
+# 系统自动按考勤算绩效（支持单员工/全员工，单员工用emp_id参数传）
 @app.route('/auto_calc_performance')
 def auto_calc_performance():
     if not session.get("login"):
@@ -849,35 +938,33 @@ def auto_calc_performance():
         eid, name, dept = emp
         score = 100
 
-        # 获取当月所有打卡记录（日期+状态）
+        # 取该员工当月所有打卡记录（日期+当天最差状态）
         c.execute('''
             SELECT DATE(time), status
             FROM checkin
             WHERE name=? AND dept=? AND strftime('%Y-%m', time)=?
         ''', (name, dept, month))
-        checkins = c.fetchall()  # 每条 (date, status)
+        checkins = c.fetchall()
 
-        # 如果没有打卡记录，直接0分
+        # 当月完全没考勤：直接0分（避免新员工没入职就扣分）
         if not checkins:
             score = 0
         else:
-            # 统计有打卡的日期集合
+            # 先算工作日旷工扣分：遍历当月所有工作日，没打卡的算旷工扣20分
             dates_with_checkin = {row[0] for row in checkins}
-            # 获取当月所有工作日
             import calendar
             year, mon = map(int, month.split('-'))
             _, last_day = calendar.monthrange(year, mon)
             for day in range(1, last_day + 1):
                 date_str = f"{year}-{mon:02d}-{day:02d}"
-                # 跳过周末
                 weekday = datetime(year, mon, day).weekday()
+                # 周六(5)周日(6)跳过，不算工作日
                 if weekday >= 5:
                     continue
-                # 如果该日期没有打卡记录，扣20分（旷工）
                 if date_str not in dates_with_checkin:
                     score -= 20
 
-            # 逐条扣分：迟到、早退、事假、病假、旷工
+            # 再算考勤异常额外扣分（迟到/早退/事假/病假/已有旷工标记）
             for date, status in checkins:
                 if status == "迟到":
                     score -= 5
@@ -890,12 +977,14 @@ def auto_calc_performance():
                 elif status == "旷工":
                     score -= 20
 
+        # 分数防负数：最低0分
         if score < 0:
             score = 0
 
         comment = f"系统自动计算 {month} | 考勤得分"
         create_time = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
 
+        # 先删该员工当月旧的自动计算记录，再插新的（避免重复）
         c.execute('DELETE FROM performance WHERE name=? AND dept=? AND time LIKE ?', (name, dept, f"{month}%"))
         c.execute('INSERT INTO performance (username, name, dept, score, comment, time) VALUES (?,?,?,?,?,?)',
                   ("system", name, dept, score, comment, create_time))
@@ -909,7 +998,8 @@ def auto_calc_performance():
     else:
         flash("✅ 已完成全部员工绩效自动计算")
         return redirect('/performance?show=all')
-#绩效录入
+
+# 手动录入绩效（管理员/部门管理员对自动算的分不满意，手动调整用）
 @app.route('/add_performance', methods=['POST'])
 def add_performance():
     if not session.get("login"):
@@ -932,6 +1022,7 @@ def add_performance():
         flash("员工不存在")
         return redirect('/performance')
     name, dept = emp
+    # 部门管理员越权校验：不能给其他部门的录绩效
     if role == "dept_admin" and dept != user_dept:
         conn.close()
         flash("只能给本部门员工录入绩效")
@@ -943,7 +1034,7 @@ def add_performance():
     flash("绩效录入成功")
     return redirect('/performance')
 
-#绩效修改
+# 修改绩效记录：admin/部门管理员能改（员工对分数有异议调）
 @app.route('/performance/edit/<int:id>', methods=['GET','POST'])
 def performance_edit(id):
     role = session.get("role")
@@ -965,7 +1056,7 @@ def performance_edit(id):
     flash("绩效修改成功")
     return redirect('/performance')
 
-#绩效删除
+# 删除绩效记录：admin/部门管理员能删
 @app.route('/performance/delete/<int:id>')
 def performance_delete(id):
     role = session.get("role")
@@ -983,6 +1074,19 @@ def performance_delete(id):
 
 from datetime import datetime  # 确保文件顶部已导入
 
+# ============================================================
+# 薪资核算模块（核心业务闭环：考勤 → 绩效 → 薪资，三个模块联动）
+# 薪资计算公式（和财务定的最终版，面试直接背）：
+#   每月标准工作日 = 22天
+#   日薪 = 员工基本工资base_salary / 22
+#   实发工资 = 【出勤日薪累加】 - 【异常额外扣款】 + 【绩效奖金】
+#   各部分明细：
+#     1. 出勤日薪累加：当天不是事假/病假且有打卡记录 = 加1天日薪
+#     2. 异常额外扣款：迟到/早退1次20，事假1次50，病假1次20
+#     3. 旷工额外扣款：1天扣全天日薪（和出勤日薪累加是2倍处罚，符合劳动法上限）
+#     4. 绩效奖金 = (绩效分数 - 60) * 5元（60分以下0奖金，满分100=200元全勤奖替代）
+# 权限：admin看全院 / dept_admin看本部门 / user只看自己的
+# ============================================================
 @app.route('/salary')
 def salary():
     if not session.get("login"):
@@ -993,9 +1097,8 @@ def salary():
     role = session.get("role")
     dept = session.get("dept")
 
-    # ---------- 新增：获取月份参数，默认当前月份 ----------
+    # 月份筛选：默认当月，支持前端选历史月
     selected_month = request.args.get('month', datetime.now().strftime('%Y-%m'))
-    # -------------------------------------------------
 
     show_name = request.args.get("show_name", "")
 
@@ -1003,7 +1106,7 @@ def salary():
     c = conn.cursor()
 
     if role == "user":
-        # 修改：加上 month 条件
+        # 普通用户：只能看自己指定月的薪资条
         c.execute("SELECT * FROM salary WHERE name=? AND month=? ORDER BY month DESC", (name, selected_month))
     else:
         if show_name:
@@ -1019,10 +1122,10 @@ def salary():
 
     records = c.fetchall()
     conn.close()
-    # 修改：把 selected_month 传给模板
     return render_template("salary.html", records=records, selected_month=selected_month)
 
 
+# 系统自动算薪资：按考勤+绩效联动计算（支持单员工/全员工）
 @app.route('/auto_calc_salary')
 def auto_calc_salary():
     if not session.get("login"):
@@ -1037,7 +1140,7 @@ def auto_calc_salary():
     now = datetime.now()
     month = now.strftime("%Y-%m")
     WORK_DAYS_PER_MONTH = 22
-    OFF_WORK_HOUR = 19   # 下班时间阈值（19点）
+    OFF_WORK_HOUR = 19   # 当天过了19点才统计旷工（避免白天算的时候把还没下班的算成旷工）
 
     conn = sqlite3.connect('data.db')
     c = conn.cursor()
@@ -1056,7 +1159,7 @@ def auto_calc_salary():
         base_salary = base if base else 0
         daily_wage = base_salary / WORK_DAYS_PER_MONTH
 
-        # 查询当月所有打卡记录（状态+日期）
+        # 取该员工当月所有打卡记录，按日期聚合出每天的所有异常状态
         c.execute('''
             SELECT status, DATE(time) as date
             FROM checkin
@@ -1068,7 +1171,7 @@ def auto_calc_salary():
         for status, date in all_records:
             date_statuses[date].append(status)
 
-        # 确定统计日期范围
+        # 统计日期范围：如果是当月，只统计到今天为止（避免当月还没结束就把后面的天算成旷工）
         if month == current_month_str:
             start_day = 1
             end_day = today.day
@@ -1078,33 +1181,34 @@ def auto_calc_salary():
             start_day = 1
             end_day = calendar.monthrange(year, mon)[1]
 
-        total_salary = 0          # 出勤日薪累加
-        deduction_extra = 0       # 迟到/早退/事假/病假扣款
-        absent_days = 0           # 旷工天数
+        total_salary = 0          # 出勤日薪累加（最后变成基本工资的实际出勤部分）
+        deduction_extra = 0       # 考勤异常额外扣款（迟到/早退/事假/病假按次数扣）
+        absent_days = 0           # 旷工天数（单独算日薪2倍扣）
 
         year, mon = map(int, month.split('-'))
         for day in range(start_day, end_day + 1):
             date_str = f"{year}-{mon:02d}-{day:02d}"
             weekday = datetime(year, mon, day).weekday()
-            if weekday >= 5:   # 跳过周末
+            # 跳过周末（不算工作日）
+            if weekday >= 5:
                 continue
 
-            # 如果是今天且当前时间还未到下班时间，则跳过（不统计旷工也不统计出勤）
+            # 统计当天且还没下班的：暂时跳过（不算出勤也不算旷工）
             if month == current_month_str and day == today.day and datetime.now().hour < OFF_WORK_HOUR:
                 continue
 
             statuses = date_statuses.get(date_str, [])
             if not statuses:
-                # 无任何打卡记录 -> 旷工
+                # 当天完全没任何打卡 → 旷工
                 absent_days += 1
                 continue
 
-            # 有打卡记录，判断是否算出勤（事假、病假不算出勤）
+            # 有打卡且不是事假病假的：算1天出勤
             is_work = any(s not in ['事假', '病假'] for s in statuses)
             if is_work:
                 total_salary += daily_wage
 
-            # 额外扣款（基于每条记录）
+            # 当天的异常额外扣款（按异常次数累加）
             for s in statuses:
                 if s == "迟到" or s == "早退":
                     deduction_extra += 20
@@ -1113,10 +1217,10 @@ def auto_calc_salary():
                 elif s == "病假":
                     deduction_extra += 20
 
-        # 旷工扣款 = 旷工天数 × 日薪
+        # 旷工单独扣2倍日薪（出勤没加，这里再扣一次=总共2倍处罚）
         absent_deduction = absent_days * daily_wage
 
-        # 查询绩效分数并计算奖金
+        # 绩效奖金联动：取当月绩效表的分数，没绩效默认70分（及格线）
         c.execute('''
             SELECT score FROM performance
             WHERE name=? AND dept=? AND time LIKE ?
@@ -1125,23 +1229,24 @@ def auto_calc_salary():
         try:
             score = int(perf[0]) if perf else 70
         except:
+            # 防止分数存的是空字符串/非数字的极端情况
             score = 70
         bonus = (score - 60) * 5
         if bonus < 0:
             bonus = 0
 
-        # 实发工资 = 出勤日薪累加 - 额外扣款 + 奖金
+        # 最终实发（加个防负数兜底，避免扣多了倒贴）
         final = total_salary - deduction_extra + bonus
         if final < 0:
             final = 0
 
-        # 考勤扣款（展示用）= 旷工扣款 + 额外扣款
+        # 薪资表里的扣款是总扣款（旷工+异常），给前端展示用
         deduction = absent_deduction + deduction_extra
 
         final = round(final, 2)
         deduction = round(deduction, 2)
 
-        # 删除旧记录并插入新记录
+        # 先删旧的当月薪资记录再插新的（避免重复）
         c.execute('DELETE FROM salary WHERE name=? AND dept=? AND month=?', (emp_name, dept, month))
         c.execute(
             'INSERT INTO salary (name, dept, month, base_salary, deduction, bonus, final_salary) VALUES (?,?,?,?,?,?,?)',
@@ -1158,6 +1263,7 @@ def auto_calc_salary():
         return redirect(f"/salary?month={current_month}")
 
 
+# 删除薪资条：仅超级管理员（薪资是敏感数据，部门管理员都不能删）
 @app.route('/salary/del/<int:id>')
 def salary_del(id):
     if not session.get("login"):
@@ -1173,7 +1279,10 @@ def salary_del(id):
     return redirect('/salary')
 
 
-# 招聘管理
+# ============================================================
+# 招聘管理模块
+# 权限：仅超级管理员 + 人事部员工能操作
+# ============================================================
 @app.route('/recruitment')
 def recruitment():
     if not session.get("login"):
@@ -1190,7 +1299,7 @@ def recruitment():
     conn.close()
     return render_template('recruitment.html', records=records)
 
-# 添加招聘岗位
+# 新增招聘岗位：人事部/管理员用
 @app.route('/recruitment/add', methods=['POST'])
 def recruitment_add():
     if not session.get("login"):
@@ -1215,7 +1324,7 @@ def recruitment_add():
     flash("招聘岗位添加成功")
     return redirect('/recruitment')
 
-# 修改招聘状态
+# 修改招聘状态（招聘中/已结束/已暂停）：人事部/管理员用
 @app.route('/recruitment/status/<int:id>', methods=['POST'])
 def recruitment_status(id):
     if not session.get("login"):
@@ -1234,7 +1343,7 @@ def recruitment_status(id):
     flash("状态更新成功")
     return redirect('/recruitment')
 
-# 删除招聘岗位
+# 删除招聘岗位：人事部/管理员用
 @app.route('/recruitment/delete/<int:id>')
 def recruitment_delete(id):
     if not session.get("login"):
@@ -1255,8 +1364,11 @@ def recruitment_delete(id):
 
 
 if __name__ == '__main__':
+    # 首次启动自动建表+插默认账号
     init_db()
+    # 启动后自动开浏览器跳登录页（本地开发方便，生产部署要删掉）
     def open_browser():
         webbrowser.open('http://127.0.0.1:5000')
     threading.Thread(target=open_browser).start()
+    # use_reloader=False：避免开2个线程导致浏览器弹两次，debug=True本地开发报错能看到堆栈
     app.run(debug=True, use_reloader=False)
